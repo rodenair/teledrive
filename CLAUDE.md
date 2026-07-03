@@ -69,8 +69,10 @@ Scaffolded under `teledrive/` (not yet run against a live Bot API server — see
 - `teledrive/config.py` — env-based config (`TELEDRIVE_BOT_TOKEN`, `TELEDRIVE_CHANNEL_ID`, `TELEDRIVE_BOT_API_BASE`, `TELEDRIVE_DB_PATH`).
 - `teledrive/db.py` — SQLite connection + schema creation.
 - `teledrive/telegram_client.py` — thin wrapper over `sendDocument` / `getFile`.
-- `teledrive/service.py` — `upload_file`, `download_file`, `list_files`; chunking, checksums.
+- `teledrive/service.py` — `upload_file`, `download_file`, `list_files`; chunking, checksums. Shared by both the CLI and the web UI below.
 - `teledrive/cli.py` — CLI entrypoint.
+- `teledrive/web.py` — Flask app (upload/list/download over HTTP) for the mobile PWA.
+- `teledrive/templates/index.html`, `teledrive/static/` — mobile-first page, manifest, service worker, icons.
 
 Copy `.env.example` to `.env` and fill in real values before running anything.
 
@@ -84,10 +86,24 @@ Copy `.env.example` to `.env` and fill in real values before running anything.
 
 ## Interface
 
-Decided: CLI.
+Decided (updated): mobile-first installable PWA is the primary interface; the CLI stays as a secondary/scripting interface. Both call the same `teledrive/service.py`.
 
 ```bash
+# CLI
 python -m teledrive.cli upload <path>
 python -m teledrive.cli get <filename> [dest]
 python -m teledrive.cli list
+
+# Web / PWA
+python -m teledrive.web   # serves on 0.0.0.0:8000 (TELEDRIVE_WEB_PORT to override)
 ```
+
+### Testing the PWA on a phone
+
+1. Run `python -m teledrive.web` on the machine that also runs the local Bot API server (same `.env`).
+2. From the phone, browse to `http://<server-LAN-IP>:8000` (same Wi-Fi network) — `localhost` on the phone won't reach a server running elsewhere.
+3. **HTTPS gotcha**: browsers only offer "Add to Home Screen" as a real installable PWA (with service worker + standalone display) over HTTPS, or `localhost`. Plain `http://192.168.x.x:8000` will load fine but won't install as a proper PWA. To get real installability:
+   - Put the server behind [Tailscale Serve](https://tailscale.com/kb/1242/tailscale-serve) (`tailscale serve https / http://localhost:8000`), which gives a private `*.ts.net` HTTPS URL reachable from any device on your tailnet, or
+   - Use a tunnel like ngrok/Cloudflare Tunnel for an HTTPS URL.
+4. iOS Safari's "Add to Home Screen" reads `apple-touch-icon` and the `apple-mobile-web-app-*` meta tags (already in `templates/index.html`), not just the manifest — this is handled, but worth knowing if the icon looks wrong on iOS specifically.
+5. The service worker (`teledrive/static/sw.js`) only caches the app shell (icons/manifest) for install-criteria purposes — file list/upload/download always hit the network live. It is not an offline-storage feature; see "No redundancy" gotcha above.
